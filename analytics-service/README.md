@@ -30,6 +30,8 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 3003 --reload
 ```
 
+Used EIP-712 nonces are stored in Redis so every worker shares them and they survive restarts. Set `REDIS_URL` (for example `redis://localhost:6379/0`); `docker-compose up` starts Redis for you. In production, signed requests are rejected if Redis is not set or cannot be reached. With `APP_ENV=test` or `development` and no `REDIS_URL`, an in-memory store is used instead.
+
 API docs: [http://localhost:3003/docs](http://localhost:3003/docs)
 
 ## Endpoints

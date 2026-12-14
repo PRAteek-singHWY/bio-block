@@ -20,6 +20,10 @@ services:
       - APP_ENV=production
       - SEPOLIA_RPC_URL=${SEPOLIA_RPC_URL:-}
       - DOCUMENT_STORAGE_ADDRESS=0xd58de64aac08d5412b8020c7c61b215fec0c9644
+      # Used EIP-712 nonces, shared by all workers and kept across restarts
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
     volumes:
       # Mount source code for development hot-reload
       - ./app:/app/app
@@ -30,3 +34,8 @@ services:
       timeout: 10s
       retries: 3
       start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: bio-block-analytics-redis
+    restart: unless-stopped

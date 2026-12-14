@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Dict, Optional, Set
+from typing import Optional
+
+from app.auth.nonce_store import NonceStoreError, get_nonce_store
 
 try:
     from web3 import Web3
@@ -39,9 +41,6 @@ EIP712_TYPES = {
 
 EIP712_DOMAIN = {"name": "BioBlockAnalytics", "version": "1"}
 
-# In production, back this with Redis to persist across restarts
-_used_nonces: Dict[str, Set[int]] = {}
-
 # Minimal ABI — only the one read we need.
 # Solidity mapping: hasPurchased(string ipfsHash, address buyer)
 DOCUMENT_STORAGE_ABI = [
@@ -73,9 +72,15 @@ def verify_signature(
 
     Checks (in order):
       1. Timestamp within the 5-minute expiry window.
-      2. Nonce not reused by this wallet.
+      2. Nonce not already used by this wallet (early reject).
       3. Recovered signer matches the claimed wallet address.
       4. Wallet has purchased the dataset on-chain (hasPurchased mapping).
+      5. Nonce claimed atomically, only after every check above passed, so
+         an invalid request cannot use up the wallet's nonce.
+
+    Used nonces live in the shared nonce store (Redis in production, see
+    ``app.auth.nonce_store``). If the store cannot be reached the request
+    is rejected.
 
     In test/development environments (``APP_ENV``), steps 3-4 are skipped
     so tests can run without ``web3.py``.  In production the full
@@ -88,8 +93,12 @@ def verify_signature(
 
     # ── Replay protection (all environments) ───────────────────────────
     wallet_key = wallet_address.lower()
-    wallet_nonces = _used_nonces.setdefault(wallet_key, set())
-    if nonce in wallet_nonces:
+    try:
+        store = get_nonce_store(APP_ENV, frozenset(_SAFE_ENVS))
+        if store.is_used(wallet_key, nonce):
+            return False
+    except NonceStoreError:
+        logger.error("Nonce store unavailable, rejecting request (fail closed)")
         return False
 
     # ── Environment gate ───────────────────────────────────────────────
@@ -98,8 +107,7 @@ def verify_signature(
             "APP_ENV=%s — skipping crypto verification (non-production)",
             APP_ENV,
         )
-        wallet_nonces.add(nonce)
-        return True
+        return _claim_nonce(store, wallet_key, nonce)
 
     if w3 is None:
         if Web3 is None:
@@ -150,14 +158,20 @@ def verify_signature(
     if not purchased:
         return False
 
-    wallet_nonces.add(nonce)
-    return True
+    # Every check passed: only now is the nonce used up.
+    return _claim_nonce(store, wallet_key, nonce)
+
+
+def _claim_nonce(store, wallet_key: str, nonce: int) -> bool:
+    """Claim the nonce atomically; False if it was taken or the store is down."""
+    try:
+        return store.claim(wallet_key, nonce)
+    except NonceStoreError:
+        logger.error("Nonce store unavailable, rejecting request (fail closed)")
+        return False
 
 
 def clear_nonces(wallet_address: Optional[str] = None) -> None:
     """Clear stored nonces for a wallet (or all wallets)."""
-    if wallet_address:
-        _used_nonces.pop(wallet_address.lower(), None)
-    else:
-        _used_nonces.clear()
+    get_nonce_store(APP_ENV, frozenset(_SAFE_ENVS)).clear(wallet_address)
 
