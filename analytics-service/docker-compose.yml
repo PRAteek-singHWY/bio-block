@@ -38,4 +38,12 @@ services:
   redis:
     image: redis:7-alpine
     container_name: bio-block-analytics-redis
+    # Append-only file on a named volume, so used nonces survive if the
+    # container is recreated
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
     restart: unless-stopped
+
+volumes:
+  redis-data:
