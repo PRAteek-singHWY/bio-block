@@ -39,7 +39,13 @@ EIP712_TYPES = {
     ]
 }
 
-EIP712_DOMAIN = {"name": "BioBlockAnalytics", "version": "1"}
+# Must match EIP712_DOMAIN in hypothesis-lab-demo/src/web3/constants.js
+SEPOLIA_CHAIN_ID = 11155111
+EIP712_DOMAIN = {
+    "name": "BioBlockAnalytics",
+    "version": "1",
+    "chainId": SEPOLIA_CHAIN_ID,
+}
 
 # Minimal ABI — only the one read we need.
 # Solidity mapping: hasPurchased(string ipfsHash, address buyer)
@@ -120,6 +126,7 @@ def verify_signature(
             "EIP712Domain": [
                 {"name": "name", "type": "string"},
                 {"name": "version", "type": "string"},
+                {"name": "chainId", "type": "uint256"},
                 {"name": "verifyingContract", "type": "address"},
             ],
             **EIP712_TYPES,
